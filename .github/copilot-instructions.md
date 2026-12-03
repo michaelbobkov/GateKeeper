@@ -1,0 +1,5 @@
+- Install dependencies: npm ci
+- Run tests: npm test
+- Each pull request must solve only one task
+- Do not add new dependencies unless necessary
+- Do not modify files in .github/workflows
