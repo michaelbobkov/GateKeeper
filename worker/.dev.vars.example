@@ -1,0 +1,5 @@
+# Copy to worker/.dev.vars for `wrangler dev` (git-ignored). Values must match the API's .env.
+REPORT_HMAC_SECRET=change-me-to-a-random-string-of-at-least-32-chars
+WORKER_FORWARD_TOKEN=change-me-to-another-random-string-of-32-chars
+API_ORIGIN=http://localhost:8000
+DASHBOARD_ORIGIN=http://localhost:5173

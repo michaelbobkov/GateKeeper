@@ -1,0 +1,294 @@
+openapi: 3.1.0
+info:
+  title: GateKeeper API
+  version: 1.0.0
+  description: >
+    Stores signed CI quality reports and serves per-change trends and flaky tests.
+    All /v1 routes are reachable only through the GateKeeper Cloudflare Worker, which adds the
+    X-Gatekeeper-Forward-Token header. Errors use RFC 9457 problem details.
+servers:
+  - url: https://gatekeeper-worker.example.workers.dev
+    description: Public entry point (Cloudflare Worker)
+security:
+  - forwardToken: []
+paths:
+  /healthz:
+    get:
+      operationId: healthz
+      summary: Liveness probe (no database access)
+      security: []
+      responses:
+        "200":
+          description: Service is up
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Health"
+  /v1/reports:
+    post:
+      operationId: ingestReport
+      summary: Ingest one signed build report (idempotent on build.external_id)
+      security:
+        - forwardToken: []
+          reportSignature: []
+      parameters:
+        - $ref: "#/components/parameters/Timestamp"
+        - $ref: "#/components/parameters/Signature"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/Report"
+      responses:
+        "201":
+          description: Build stored
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IngestResult"
+        "200":
+          description: A build with this external_id already exists; nothing changed
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/IngestResult"
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "413": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+  /v1/changes:
+    get:
+      operationId: listChanges
+      summary: Changes ordered by their latest build, newest first (cursor pagination)
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 100, default: 20 }
+        - name: cursor
+          in: query
+          schema: { type: string, maxLength: 200 }
+      responses:
+        "200":
+          description: Page of changes
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChangePage"
+        "400": { $ref: "#/components/responses/Problem" }
+        "401": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /v1/changes/{change_id}/builds:
+    get:
+      operationId: listChangeBuilds
+      summary: Latest builds of one change in chronological order (trend)
+      parameters:
+        - name: change_id
+          in: path
+          required: true
+          schema: { $ref: "#/components/schemas/ChangeId" }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 100 }
+      responses:
+        "200":
+          description: Builds of the change
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ChangeBuilds"
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /v1/flaky-tests:
+    get:
+      operationId: listFlakyTests
+      summary: Tests that passed and failed on the same commit within the window
+      parameters:
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 200, default: 50 }
+      responses:
+        "200":
+          description: Flaky tests, most recently seen first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/FlakyTests"
+        "401": { $ref: "#/components/responses/Problem" }
+        "422": { $ref: "#/components/responses/Problem" }
+  /v1/diagnostics/sentry-error:
+    post:
+      operationId: sentryTestError
+      summary: Raise a test error to verify Sentry (only when DIAGNOSTICS_ENABLED=true, else 404)
+      responses:
+        "401": { $ref: "#/components/responses/Problem" }
+        "404": { $ref: "#/components/responses/Problem" }
+        "500": { $ref: "#/components/responses/Problem" }
+components:
+  securitySchemes:
+    forwardToken:
+      type: apiKey
+      in: header
+      name: X-Gatekeeper-Forward-Token
+    reportSignature:
+      type: apiKey
+      in: header
+      name: X-Gatekeeper-Signature
+      description: "sha256=<hex HMAC-SHA256(secret, '{timestamp}.{raw body}')>"
+  parameters:
+    Timestamp:
+      name: X-Gatekeeper-Timestamp
+      in: header
+      required: true
+      schema: { type: string, pattern: "^[0-9]{1,12}$" }
+    Signature:
+      name: X-Gatekeeper-Signature
+      in: header
+      required: true
+      schema: { type: string, pattern: "^sha256=[0-9a-f]{64}$" }
+  responses:
+    Problem:
+      description: RFC 9457 problem details
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+  schemas:
+    ChangeId:
+      type: string
+      pattern: "^I[0-9a-f]{40}$"
+    CommitSha:
+      type: string
+      pattern: "^[0-9a-f]{40}$"
+    Health:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string, const: ok }
+    Report:
+      type: object
+      additionalProperties: false
+      required: [schema_version, build, tests]
+      properties:
+        schema_version: { type: integer, const: 1 }
+        build: { $ref: "#/components/schemas/BuildIn" }
+        tests:
+          type: array
+          maxItems: 20000
+          items: { $ref: "#/components/schemas/TestResultIn" }
+    BuildIn:
+      type: object
+      additionalProperties: false
+      required: [external_id, change_id, patchset, commit_sha, status, duration_s]
+      properties:
+        external_id: { type: string, pattern: "^[A-Za-z0-9._:/-]{1,200}$" }
+        change_id: { $ref: "#/components/schemas/ChangeId" }
+        patchset: { type: integer, minimum: 1, maximum: 100000 }
+        commit_sha: { $ref: "#/components/schemas/CommitSha" }
+        status: { $ref: "#/components/schemas/BuildStatus" }
+        pylint_score: { type: [number, "null"], minimum: 0, maximum: 10 }
+        coverage: { type: [number, "null"], minimum: 0, maximum: 100 }
+        duration_s: { type: number, minimum: 0, maximum: 86400 }
+    TestResultIn:
+      type: object
+      additionalProperties: false
+      required: [name, outcome, duration_s]
+      properties:
+        name: { type: string, minLength: 1, maxLength: 1000 }
+        outcome: { $ref: "#/components/schemas/TestOutcome" }
+        duration_s: { type: number, minimum: 0, maximum: 86400 }
+    BuildStatus:
+      type: string
+      enum: [passed, failed]
+    TestOutcome:
+      type: string
+      enum: [passed, failed, error, skipped]
+    IngestResult:
+      type: object
+      additionalProperties: false
+      required: [build_id, created]
+      properties:
+        build_id: { type: string }
+        created: { type: boolean }
+    TestCounts:
+      type: object
+      additionalProperties: false
+      required: [passed, failed, error, skipped]
+      properties:
+        passed: { type: integer }
+        failed: { type: integer }
+        error: { type: integer }
+        skipped: { type: integer }
+    Build:
+      type: object
+      additionalProperties: false
+      required: [id, change_id, patchset, commit_sha, status, pylint_score, coverage, duration_s, created_at, tests]
+      properties:
+        id: { type: string }
+        change_id: { $ref: "#/components/schemas/ChangeId" }
+        patchset: { type: integer }
+        commit_sha: { $ref: "#/components/schemas/CommitSha" }
+        status: { $ref: "#/components/schemas/BuildStatus" }
+        pylint_score: { type: [number, "null"] }
+        coverage: { type: [number, "null"] }
+        duration_s: { type: number }
+        created_at: { type: string, format: date-time }
+        tests: { $ref: "#/components/schemas/TestCounts" }
+    ChangeSummary:
+      type: object
+      additionalProperties: false
+      required: [change_id, build_count, latest_build]
+      properties:
+        change_id: { $ref: "#/components/schemas/ChangeId" }
+        build_count: { type: integer }
+        latest_build: { $ref: "#/components/schemas/Build" }
+    ChangePage:
+      type: object
+      additionalProperties: false
+      required: [items, next_cursor]
+      properties:
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/ChangeSummary" }
+        next_cursor: { type: [string, "null"] }
+    ChangeBuilds:
+      type: object
+      additionalProperties: false
+      required: [change_id, items]
+      properties:
+        change_id: { $ref: "#/components/schemas/ChangeId" }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/Build" }
+    FlakyTest:
+      type: object
+      additionalProperties: false
+      required: [test_name, commit_sha, change_id, passes, failures, last_seen]
+      properties:
+        test_name: { type: string }
+        commit_sha: { $ref: "#/components/schemas/CommitSha" }
+        change_id: { $ref: "#/components/schemas/ChangeId" }
+        passes: { type: integer }
+        failures: { type: integer }
+        last_seen: { type: string, format: date-time }
+    FlakyTests:
+      type: object
+      additionalProperties: false
+      required: [window_days, items]
+      properties:
+        window_days: { type: integer }
+        items:
+          type: array
+          items: { $ref: "#/components/schemas/FlakyTest" }
+    Problem:
+      type: object
+      required: [type, title, status, trace_id]
+      properties:
+        type: { type: string }
+        title: { type: string }
+        status: { type: integer }
+        detail: { type: string }
+        trace_id: { type: string }

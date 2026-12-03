@@ -1,0 +1,72 @@
+# Local Gerrit + Jenkins + Postgres (spec: docs/spec/services/ci.md).
+# Usage: cp infra/.env.example infra/.env && docker compose -f infra/docker-compose.yml up -d
+# All ports are bound to 127.0.0.1 only.
+name: gatekeeper
+
+services:
+  gerrit:
+    image: gerritcodereview/gerrit:3.14.6-ubuntu24
+    ports:
+      - '127.0.0.1:${GERRIT_HTTP_PORT:-8080}:8080'
+      - '127.0.0.1:${GERRIT_SSH_PORT:-29418}:29418'
+    environment:
+      CANONICAL_WEB_URL: 'http://localhost:${GERRIT_HTTP_PORT:-8080}/'
+    volumes:
+      - gerrit-etc:/var/gerrit/etc
+      - gerrit-git:/var/gerrit/git
+      - gerrit-db:/var/gerrit/db
+      - gerrit-index:/var/gerrit/index
+      - gerrit-cache:/var/gerrit/cache
+    restart: unless-stopped
+
+  jenkins:
+    build: ./jenkins
+    ports:
+      - '127.0.0.1:${JENKINS_HTTP_PORT:-8081}:8080'
+    volumes:
+      - jenkins-home:/var/jenkins_home
+    depends_on:
+      - gerrit
+      - postgres-test
+    restart: unless-stopped
+
+  # Throw-away server for integration tests (tests create/drop gk_*_test databases).
+  postgres-test:
+    image: postgres:17.12-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_TEST_PASSWORD:?set POSTGRES_TEST_PASSWORD in infra/.env}
+    ports:
+      - '127.0.0.1:${POSTGRES_TEST_PORT:-5434}:5432'
+    tmpfs:
+      - /var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres']
+      interval: 5s
+      retries: 10
+
+  # Local stand-in for Supabase when running the API with `uv run uvicorn api.main:app`.
+  postgres-dev:
+    image: postgres:17.12-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_DEV_PASSWORD:?set POSTGRES_DEV_PASSWORD in infra/.env}
+      POSTGRES_DB: gatekeeper
+      GATEKEEPER_APP_PASSWORD: ${GATEKEEPER_APP_PASSWORD:?set GATEKEEPER_APP_PASSWORD in infra/.env}
+    ports:
+      - '127.0.0.1:${POSTGRES_DEV_PORT:-5433}:5432'
+    volumes:
+      - postgres-dev:/var/lib/postgresql/data
+      - ./postgres/initdb.sh:/docker-entrypoint-initdb.d/initdb.sh:ro
+      - ../supabase/migrations:/migrations:ro
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U postgres']
+      interval: 5s
+      retries: 10
+
+volumes:
+  gerrit-etc:
+  gerrit-git:
+  gerrit-db:
+  gerrit-index:
+  gerrit-cache:
+  jenkins-home:
+  postgres-dev:

@@ -1,0 +1,36 @@
+// GateKeeper edge Worker (spec: docs/spec/services/worker.md).
+// Secrets are NOT here: `wrangler secret put REPORT_HMAC_SECRET` and `wrangler secret put WORKER_FORWARD_TOKEN`.
+// API_ORIGIN / DASHBOARD_ORIGIN are placeholders: the Worker refuses to start with a *.invalid host (fail closed).
+{
+  "$schema": "../node_modules/wrangler/config-schema.json",
+  "name": "gatekeeper-worker",
+  "main": "src/index.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "observability": { "enabled": true, "head_sampling_rate": 1 },
+  "vars": {
+    "API_ORIGIN": "https://replace-me-api.invalid",
+    "DASHBOARD_ORIGIN": "https://replace-me-dashboard.invalid",
+    "SIGNATURE_MAX_AGE_S": "300",
+    "MAX_BODY_BYTES": "1048576",
+  },
+  "ratelimits": [
+    { "name": "INGEST_LIMITER", "namespace_id": "4101", "simple": { "limit": 30, "period": 60 } },
+    { "name": "READ_LIMITER", "namespace_id": "4102", "simple": { "limit": 300, "period": 60 } },
+  ],
+  "env": {
+    "staging": {
+      "name": "gatekeeper-worker-staging",
+      "vars": {
+        "API_ORIGIN": "https://replace-me-api-staging.invalid",
+        "DASHBOARD_ORIGIN": "https://replace-me-dashboard-staging.invalid",
+        "SIGNATURE_MAX_AGE_S": "300",
+        "MAX_BODY_BYTES": "1048576",
+      },
+      "ratelimits": [
+        { "name": "INGEST_LIMITER", "namespace_id": "4201", "simple": { "limit": 30, "period": 60 } },
+        { "name": "READ_LIMITER", "namespace_id": "4202", "simple": { "limit": 300, "period": 60 } },
+      ],
+    },
+  },
+}

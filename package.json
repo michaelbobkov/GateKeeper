@@ -1,0 +1,35 @@
+{
+  "name": "gatekeeper-js",
+  "private": true,
+  "packageManager": "pnpm@12.15.0",
+  "engines": {
+    "node": ">=24.0.0"
+  },
+  "scripts": {
+    "bootstrap": "node scripts/dev.mjs bootstrap",
+    "dev": "node scripts/dev.mjs dev",
+    "demo": "node scripts/dev.mjs demo",
+    "api": "node scripts/uv.mjs run uvicorn api.main:app --port 8000",
+    "worker": "pnpm --filter @gatekeeper/worker dev",
+    "dashboard": "pnpm --filter @gatekeeper/dashboard dev",
+    "db:up": "docker compose -f infra/docker-compose.yml up -d --wait postgres-dev",
+    "db:down": "docker compose -f infra/docker-compose.yml down",
+    "db:reset": "docker compose -f infra/docker-compose.yml down -v",
+    "uv": "node scripts/uv.mjs",
+    "check:py": "node scripts/dev.mjs check-py",
+    "check": "pnpm check:py && pnpm lint && pnpm typecheck && pnpm test && pnpm format:check",
+    "lint": "pnpm -r run lint",
+    "typecheck": "pnpm -r run typecheck",
+    "test": "pnpm -r run test",
+    "build": "pnpm -r run build",
+    "format": "prettier --write .",
+    "format:check": "prettier --check ."
+  },
+  "devDependencies": {
+    "@eslint/js": "^10.0.1",
+    "eslint": "^10.16.0",
+    "prettier": "~3.10.1",
+    "typescript": "~6.0.3",
+    "typescript-eslint": "^8.74.0"
+  }
+}

@@ -1,0 +1,42 @@
+# secrets / local config (only *.example files are committed)
+.env
+.env.*
+!.env.example
+!.env.test.example
+infra/.env
+worker/.dev.vars
+!worker/.dev.vars.example
+
+# python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+coverage.xml
+htmlcov/
+pylint.json
+pytest.xml
+report.json
+*.egg-info/
+dist/
+build/
+
+# node
+node_modules/
+dashboard/dist/
+worker/.wrangler/
+coverage/
+
+# sbom / scan output
+sbom/
+zap-report.*
+
+# editors / os
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+.vercel

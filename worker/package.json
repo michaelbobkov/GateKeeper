@@ -1,0 +1,21 @@
+{
+  "name": "@gatekeeper/worker",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run --coverage"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261201.1",
+    "@vitest/coverage-v8": "^5.1.2",
+    "vitest": "^5.1.2",
+    "wrangler": "^4.170.0"
+  }
+}

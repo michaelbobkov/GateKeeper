@@ -1,0 +1,79 @@
+// Nightly security pipeline (spec: docs/spec/services/ci.md §11, ADR 0004).
+// SCA, full-history secret scan, CycloneDX SBOMs, optional OWASP ZAP baseline against staging.
+
+pipeline {
+    agent any
+
+    triggers {
+        cron('H 3 * * *')
+    }
+
+    parameters {
+        string(name: 'STAGING_URL', defaultValue: '', description: 'Worker URL of staging for the ZAP baseline scan (empty = skip)')
+    }
+
+    options {
+        timeout(time: 30, unit: 'MINUTES')
+        timestamps()
+    }
+
+    stages {
+        stage('Setup') {
+            steps {
+                sh 'uv sync --frozen'
+                sh 'pnpm install --frozen-lockfile'
+            }
+        }
+
+        stage('SCA') {
+            steps {
+                catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
+                    sh 'sh scripts/audit-python.sh'  // explicit interpreter: no reliance on the git exec bit (Windows checkouts)
+                }
+                catchError(buildResult: 'FAILURE', stageResult: 'FAILURE') {
+                    sh 'pnpm audit --audit-level high'
+                }
+            }
+        }
+
+        stage('Secrets (full history)') {
+            steps {
+                sh 'gitleaks git --redact --no-banner --report-format sarif --report-path gitleaks.sarif .'
+            }
+        }
+
+        stage('IaC / container config (Trivy)') {
+            steps {
+                // Pinned by digest (supply chain). Fails on HIGH/CRITICAL misconfigurations in Dockerfiles and compose.
+                sh '''
+                    docker run --rm -v "$PWD/infra:/src:ro"                       aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36                       config --severity HIGH,CRITICAL --exit-code 1 /src
+                '''
+            }
+        }
+        stage('SBOM') {
+            steps {
+                sh 'mkdir -p sbom'
+                sh 'uv export --frozen --no-dev --format cyclonedx1.5 --output-file sbom/python.cdx.json'
+                sh 'pnpm --filter @gatekeeper/dashboard sbom --sbom-format cyclonedx --prod > sbom/dashboard.cdx.json'
+                sh 'pnpm --filter @gatekeeper/worker sbom --sbom-format cyclonedx --prod > sbom/worker.cdx.json'
+            }
+        }
+
+        stage('DAST (ZAP baseline)') {
+            when { expression { params.STAGING_URL?.trim() } }
+            steps {
+                // Runs on an agent with Docker; passive scan only, against staging (never prod).
+                sh '''
+                    docker run --rm -v "$PWD:/zap/wrk" ghcr.io/zaproxy/zaproxy:stable \
+                      zap-baseline.py -t "$STAGING_URL" -r zap-report.html -I
+                '''
+            }
+        }
+    }
+
+    post {
+        always {
+            archiveArtifacts artifacts: 'sbom/*.json, gitleaks.sarif, zap-report.html', allowEmptyArchive: true
+        }
+    }
+}

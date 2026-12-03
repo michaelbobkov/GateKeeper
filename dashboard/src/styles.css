@@ -1,0 +1,42 @@
+.gk-page {
+  max-width: 1280px;
+  margin: 0 auto;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.gk-header {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+
+.gk-main,
+.gk-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.gk-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.gk-center {
+  display: flex;
+  justify-content: center;
+  padding: 32px;
+}
+
+/* fixed height prevents layout shift (CLS) while the lazy chart loads */
+.gk-chart {
+  height: 320px;
+}
+
+.gk-main tr {
+  cursor: default;
+}
