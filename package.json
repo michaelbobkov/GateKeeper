@@ -18,6 +18,7 @@
     "uv": "node scripts/uv.mjs",
     "check:py": "node scripts/dev.mjs check-py",
     "check": "pnpm check:py && pnpm lint && pnpm typecheck && pnpm test && pnpm format:check",
+    "security": "node scripts/dev.mjs audit-py && pnpm audit --prod --audit-level high",
     "lint": "pnpm -r run lint",
     "typecheck": "pnpm -r run typecheck",
     "test": "pnpm -r run test",

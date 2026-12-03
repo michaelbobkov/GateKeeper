@@ -107,7 +107,7 @@ Top 10:2025 mapping: [threat-model.md](threat-model.md).
 
 | Env | Where | Env files | DB |
 |---|---|---|---|
-| local | developer machine, `infra/docker-compose.yml` (Gerrit, Jenkins, Postgres) | `.env` (from `.env.example`) | local Postgres `gatekeeper` |
+| local | developer machine, `infra/docker-compose.yml` (Gerrit, Jenkins, Postgres); `pnpm bootstrap` / `pnpm dev` (`scripts/dev.mjs`, same in PowerShell and bash) | `.env`, `infra/.env`, `worker/.dev.vars`, `dashboard/.env.local` (generated from `*.example` with matching random secrets) | local Postgres `gatekeeper` |
 | test | pytest / vitest, Jenkins | `.env.test` (from `.env.test.example`) | throw-away DB whose name ends in `_test` (testcontainers or `TEST_DATABASE_ADMIN_URL`) |
 | staging | Vercel preview + Worker `--env staging` + Supabase branch | Vercel/Cloudflare settings | Supabase branch |
 | prod | Vercel production + Worker + Supabase project | Vercel/Cloudflare settings, Jenkins credentials | Supabase |

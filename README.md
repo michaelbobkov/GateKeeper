@@ -47,73 +47,73 @@ Jenkinsfile          per-patchset pipeline (the Verified vote)
 
 | Tool | Version | Install |
 |---|---|---|
-| Python | 3.14 | `uv python install 3.14` |
-| uv | 0.13.12 | <https://docs.astral.sh/uv/> |
 | Node.js | 26 LTS (≥ 24 works) | <https://nodejs.org/> |
 | pnpm | 12.15.0 | `corepack enable` (version comes from `package.json`) |
-| Docker | any recent | for Postgres, Gerrit, Jenkins and the integration tests |
+| uv | 0.13.12 | <https://docs.astral.sh/uv/>; it does **not** need to be on PATH (see below) |
+| Python | 3.14 | `pnpm uv python install 3.14` |
+| Docker | any recent | Docker Desktop must be running (Postgres, integration tests) |
 
-## 1. Local quick start (no Gerrit/Jenkins)
+Every command below is a `pnpm` script. They behave the same in **PowerShell, cmd and bash**, because
+they are small Node scripts (`scripts/dev.mjs`, `scripts/uv.mjs`) rather than shell syntax. They find
+`uv` even when it is not on PATH (e.g. after `pip install --user uv` on Windows it lives in
+`%APPDATA%\Python\Python3xx\Scripts`); set `UV_BIN` to override. Use `pnpm uv <args>` wherever
+the docs say `uv <args>`, e.g. `pnpm uv sync`.
 
-```sh
-uv sync --frozen
-pnpm install --frozen-lockfile
-```
+## 1. Run it locally (no Gerrit/Jenkins)
 
-Create the git-ignored config files from the examples and put **random** secrets in them
-(`python -c "import secrets; print(secrets.token_urlsafe(48))"`). `REPORT_HMAC_SECRET` and
-`WORKER_FORWARD_TOKEN` must be identical in `.env` and `worker/.dev.vars`; `GATEKEEPER_APP_PASSWORD`
-in `infra/.env` must match the password in `DATABASE_URL` of `.env`.
-
-```sh
-cp .env.example .env
-cp infra/.env.example infra/.env
-cp worker/.dev.vars.example worker/.dev.vars
-cp dashboard/.env.example dashboard/.env.local
-```
-
-Start the database. On first start it applies `supabase/migrations/` and creates the login role
-`gatekeeper_app` (granted `gatekeeper_api`: SELECT/INSERT only, RLS enforced):
+One-time setup: installs Python and JS dependencies and creates the git-ignored config files
+(`.env`, `infra/.env`, `worker/.dev.vars`, `dashboard/.env.local`) from the `*.example` files, with
+**random secrets that match across files**. Existing files are never overwritten.
 
 ```sh
-docker compose -f infra/docker-compose.yml up -d postgres-dev
+pnpm bootstrap
 ```
 
-Run the three components, each in its own terminal:
+Start everything in one terminal: Postgres in Docker (on first start it applies
+`supabase/migrations/` and creates the login role `gatekeeper_app`), the API, the Worker and the
+dashboard. Output is prefixed per service; **Ctrl+C** stops all three (Postgres keeps running).
 
 ```sh
-uv run uvicorn api.main:app --port 8000                 # API      http://localhost:8000/healthz
-pnpm --filter @gatekeeper/worker dev                    # Worker   http://localhost:8787
-pnpm --filter @gatekeeper/dashboard dev                 # Dashboard http://localhost:5173
+pnpm dev
 ```
 
-Send a report built from the sample artefacts (the uploader reads `GATEKEEPER_URL` and
-`REPORT_HMAC_SECRET` from `.env`):
+| Part | URL |
+|---|---|
+| Dashboard | <http://localhost:5173> |
+| Worker (what the dashboard and Jenkins call) | <http://localhost:8787> |
+| API | <http://localhost:8000/healthz> |
+
+In a second terminal, upload a sample report (built from `tests/fixtures/`, signed with the secret from
+`.env`, sent through the Worker). Each run creates a new build of the same demo change:
 
 ```sh
-uv run gatekeeper upload --external-id demo-1 \
-  --change-id I0123456789abcdef0123456789abcdef01234567 --patchset 1 \
-  --commit-sha 0123456789abcdef0123456789abcdef01234567 \
-  --status passed --duration-s 42 \
-  --pylint tests/fixtures/pylint.json --junit tests/fixtures/pytest.xml --coverage tests/fixtures/coverage.xml
+pnpm demo
 ```
 
-The change appears on the dashboard. A test is listed under **Flaky tests** when two builds of the same
-`--commit-sha` (e.g. a re-triggered Jenkins build) report it once as passed and once as failed.
+Refresh the dashboard: the change appears; click it for the trend chart. A test is listed under
+**Flaky tests** when two builds of the same commit (e.g. a re-triggered Jenkins build) report it once as
+passed and once as failed.
 
-## 2. Tests and quality gates (same commands as Jenkins)
+Other commands:
+
+| Command | What it does |
+|---|---|
+| `pnpm api` / `pnpm worker` / `pnpm dashboard` | start one part on its own |
+| `pnpm db:up` / `pnpm db:down` | start / stop the Postgres container |
+| `pnpm db:reset` | stop it **and delete its data** (needed if you change `infra/.env` passwords) |
+| `pnpm uv <args>` | run any uv command, e.g. `pnpm uv run pytest -k flaky` |
+
+## 2. Tests and quality gates
 
 ```sh
-uv run ruff check . && uv run ruff format --check .
-uv run pylint gatekeeper api                     # fails under 9.0
-uv run mypy                                      # strict
-uv run pytest --cov                              # fails under 80 % coverage
-pnpm -r run lint && pnpm -r run typecheck && pnpm -r run test
-pnpm format:check
-VITE_API_BASE_URL=https://example.test pnpm --filter @gatekeeper/dashboard build
-pnpm --filter @gatekeeper/dashboard size          # initial JS ≤ 350 kB gzip
-sh scripts/audit-python.sh && pnpm audit --prod --audit-level high
+pnpm check       # Python: ruff, format, mypy, pylint (≥ 9.0), pytest (coverage ≥ 80 %); JS: lint, types, tests, prettier
+pnpm security    # pip-audit on uv.lock, pnpm audit (prod, high)
+pnpm build       # dashboard production build (reads dashboard/.env.local)
+pnpm --filter @gatekeeper/dashboard size        # initial JS ≤ 350 kB gzip (after the build)
 ```
+
+`pnpm check:py` runs only the Python part. Jenkins runs the same tools with `uv` directly
+(see `Jenkinsfile`).
 
 Integration tests need a throw-away Postgres. By default they start `postgres:17.12-alpine` with
 testcontainers (Docker must run). To use the compose database instead, copy `.env.test.example` to

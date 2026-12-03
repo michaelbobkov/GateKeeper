@@ -4,9 +4,11 @@
 //   dev        start Postgres (Docker), API, Worker and dashboard in one terminal; Ctrl+C stops all
 //   demo       upload a sample report (tests/fixtures) through the local Worker
 //   check-py   ruff, format check, mypy, pylint gate, pytest + coverage gate
+//   audit-py   pip-audit of the exact locked dependency set (same as scripts/audit-python.sh in Jenkins)
 import { spawn, spawnSync } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -248,9 +250,42 @@ async function checkPython() {
   }
 }
 
+// ------------------------------------------------------------------ audit-py
+
+async function auditPython() {
+  const dir = mkdtempSync(join(tmpdir(), 'gk-audit-'));
+  const requirements = join(dir, 'requirements.txt');
+  try {
+    const exported = await runUv(
+      [
+        'export',
+        '--frozen',
+        '--all-groups',
+        '--no-emit-project',
+        '--format',
+        'requirements.txt',
+        '--output-file',
+        requirements,
+        '--quiet',
+      ],
+      { cwd: ROOT },
+    );
+    if (exported !== 0) fail('uv export failed');
+    const audited = await runUv(
+      ['run', 'pip-audit', '--strict', '--disable-pip', '--require-hashes', '--requirement', requirements],
+      {
+        cwd: ROOT,
+      },
+    );
+    if (audited !== 0) fail('pip-audit found problems');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
 // ------------------------------------------------------------------ main
 
-const commands = { bootstrap, dev, demo, 'check-py': checkPython };
+const commands = { bootstrap, dev, demo, 'check-py': checkPython, 'audit-py': auditPython };
 const command = commands[process.argv[2] ?? ''];
 if (!command) fail(`Usage: node scripts/dev.mjs <${Object.keys(commands).join('|')}>`);
 try {
